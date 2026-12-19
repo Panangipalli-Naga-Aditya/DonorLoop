@@ -124,15 +124,30 @@ export async function getOrCreateEncryptedThread(
   const threadId = buildThreadId(currentUser.id, peer.uid);
   const threadRef = doc(db, 'chats', threadId);
 
+  let existingExists = false;
+  let existingData: Record<string, unknown> | null = null;
   try {
     const existing = await getDoc(threadRef);
     if (existing.exists()) {
-      const mapped = mapThread(existing.data() as Record<string, unknown>, existing.id);
-      // If admin key was published after thread creation, opportunistically add admin key wrap
-      await maybeWrapForAdmin(currentUser, mapped);
-      return mapped;
+      existingExists = true;
+      existingData = existing.data() as Record<string, unknown>;
     }
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    // If checking a non-existent thread fails rule evaluation, continue to create flow
+    if (!msg.toLowerCase().includes('permission') && !msg.toLowerCase().includes('insufficient')) {
+      handleFirestoreError(error, OperationType.GET, `chats/${threadId}`);
+    }
+  }
 
+  if (existingExists && existingData) {
+    const mapped = mapThread(existingData, threadId);
+    // If admin key was published after thread creation, opportunistically add admin key wrap
+    await maybeWrapForAdmin(currentUser, mapped);
+    return mapped;
+  }
+
+  try {
     const { publicJwk: myPubJwk } = await getOrCreateLocalKeyPair(currentUser.id);
     const cek = await generateConversationKey();
     const wrappedKeys: Record<string, WrappedKeyEnvelope> = {};
@@ -186,7 +201,7 @@ export async function getOrCreateEncryptedThread(
     const createdSnap = await getDoc(threadRef);
     return mapThread(createdSnap.data() as Record<string, unknown>, threadId);
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `chats/${threadId}`);
+    handleFirestoreError(error, OperationType.CREATE, `chats/${threadId}`);
   }
 }
 

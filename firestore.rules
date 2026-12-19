@@ -486,7 +486,11 @@ service cloud.firestore {
         allow get: if isSignedIn()
           && isValidShortId(requestId)
           && isValidId(donorOwnerId)
-          && (existing().donorOwnerId == request.auth.uid || existing().requesterId == request.auth.uid || isAdmin());
+          && (
+            isAdmin()
+            || donorOwnerId == request.auth.uid
+            || (resource != null && (existing().donorOwnerId == request.auth.uid || existing().requesterId == request.auth.uid))
+          );
 
         allow list: if isSignedIn()
           && (
@@ -778,10 +782,21 @@ service cloud.firestore {
     // ------------------------------------------------------------------
     // /chats/{threadId} — End-to-End Encrypted Chat (2 participants + Admin only)
     // ------------------------------------------------------------------
+    function isThreadIdMember(threadId) {
+      return isSignedIn() && (
+        threadId.matches('^THR-' + request.auth.uid + '__.*')
+        || threadId.matches('^THR-.*__' + request.auth.uid + '$')
+      );
+    }
+
     match /chats/{threadId} {
       allow get: if isSignedIn()
         && isValidId(threadId)
-        && (request.auth.uid in existing().participantIds || isAdmin());
+        && (
+          isAdmin()
+          || (resource == null && isThreadIdMember(threadId))
+          || (resource != null && request.auth.uid in existing().participantIds)
+        );
 
       allow list: if isSignedIn()
         && (request.auth.uid in existing().participantIds || isAdmin());
